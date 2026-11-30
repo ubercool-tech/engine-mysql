@@ -1,0 +1,26 @@
+{
+  "name": "ubercool-tech/engine-mysql",
+  "description": "Simple Architecture Framework MySQL Component",
+  "type": "library",
+  "license": "MIT",
+  "autoload": {
+    "psr-4": {
+      "Engine\\Database\\MySQL\\": "src/"
+    }
+  },
+  "authors": [
+    {
+      "name": "Sergei Rybakov",
+      "email": "ubercool.tech@gmail.com"
+    }
+  ],
+  "require": {
+    "ubercool-tech/engine-core": "^2.0.1",
+    "ext-mysqli": "*"
+  },
+  "config": {
+    "allow-plugins": {
+      "php-http/discovery": true
+    }
+  }
+}
