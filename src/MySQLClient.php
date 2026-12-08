@@ -660,58 +660,64 @@ class MySQLClient implements DataSourceInterface
      */
     private function prepareAndExecute(string $sql, array $params): mysqli_stmt
     {
+        $stmt = null;
+        $executed = false;
+
         try {
             $stmt = $this->connection->prepare($sql);
-        } catch (Mysqli_sql_exception)  {
-            $stmt = false;
-        }
-
-        if ($stmt === false) {
-            $this->fail($sql, get_defined_vars());
-        }
-
-        if (!empty($params)) {
-            $types = '';
-            $bind = [];
-
-            foreach ($params as $i => $value) {
-
-                if (is_int($value)) {
-                    $types .= 'i';
-                    $bind[$i] = $value;
-                    continue;
-                }
-
-                if (is_float($value)) {
-                    $types .= 'd';
-                    $bind[$i] = $value;
-                    continue;
-                }
-
-                $types .= 's';
-                $bind[$i] = (string)$value;
+            if ($stmt === false) {
+                $this->fail($sql, $params);
             }
 
-            $refs = [];
-            $refs[] = $types;
+            if ($params !== []) {
+                $types = '';
+                $bind = [];
 
-            foreach ($bind as $k => $v) {
-                $refs[] = &$bind[$k];
+                foreach ($params as $value) {
+                    if (is_int($value)) {
+                        $types .= 'i';
+                        $bind[] = $value;
+                        continue;
+                    }
+
+                    if (is_float($value)) {
+                        $types .= 'd';
+                        $bind[] = $value;
+                        continue;
+                    }
+
+                    $types .= 's';
+                    $bind[] = (string) $value;
+                }
+
+                if (!$stmt->bind_param($types, ...$bind)) {
+                    $this->fail($sql, $params);
+                }
             }
 
-            call_user_func_array([$stmt, 'bind_param'], $refs);
-        }
-
-        $start = microtime(true);
-
-        if (!$stmt->execute()) {
-            $stmt->close();
-            $this->fail($sql, get_defined_vars());
+            $start = microtime(true);
+            $executed = $stmt->execute();
+            if (!$executed) {
+                $this->fail($sql, $params);
+            }
+        } catch (mysqli_sql_exception $exception) {
+            $this->fail(
+                sql: $sql,
+                params: $params,
+                previous: $exception,
+            );
+        } finally {
+            if (!$executed && $stmt instanceof mysqli_stmt) {
+                $stmt->close();
+            }
         }
 
         $timeMs = (microtime(true) - $start) * 1000;
-
-        $this->logQuery($sql, $params, $timeMs);
+        $this->logQuery(
+            sql: $sql,
+            params: $params,
+            timeMs: $timeMs,
+        );
 
         return $stmt;
     }
@@ -774,19 +780,11 @@ class MySQLClient implements DataSourceInterface
     }
 
     /**
-     * @param string $sql
-     * @param array|null $params
-     *
-     * @return void
-     *
      * @throws CoreDatabaseException
      */
-    private function fail(
-        string $sql,
-        ?array $params = null,
-    ): void
+    private function fail(string $sql, ?array $params = null, ?mysqli_sql_exception $previous = null): void
     {
-        $this->sqlError = $this->connection->error;
+        $this->sqlError = $previous?->getMessage() ?? $this->connection->error;
 
         if ($this->debug) {
             echo $this->sqlError . ' ';
@@ -796,11 +794,12 @@ class MySQLClient implements DataSourceInterface
         throw new CoreDatabaseException(
             message: 'MariaDB error occurred',
             sourceClass: self::class,
+            previous: $previous,
             context: [
-                'error' => $this->connection->error,
+                'error' => $this->sqlError,
                 'sql' => $sql,
                 'params' => $params,
-            ]
+            ],
         );
     }
 
