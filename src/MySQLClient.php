@@ -674,6 +674,12 @@ class MySQLClient implements DataSourceInterface
                 $bind = [];
 
                 foreach ($params as $value) {
+                    if ($value === null) {
+                        $types .= 's';
+                        $bind[] = null;
+                        continue;
+                    }
+
                     if (is_int($value)) {
                         $types .= 'i';
                         $bind[] = $value;
