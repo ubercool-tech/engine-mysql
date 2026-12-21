@@ -548,7 +548,7 @@ class MySQLClient implements DataSourceInterface
     /**
      * @throws InvalidConditionException
      */
-    private function buildWhere(?array $conditionParam): array
+    private function buildWhere(?array $conditionParam, bool $nested = false): array
     {
         if ($conditionParam === null) {
             throw new InvalidConditionException('Pass an empty array to apply no SQL filter.');
@@ -562,6 +562,26 @@ class MySQLClient implements DataSourceInterface
         $params = [];
 
         foreach ($conditionParam as $key => $value) {
+            if ($key === '$and' || $key === '$or') {
+                if (!is_array($value) || !array_is_list($value) || $value === []) {
+                    throw new InvalidConditionException('A logical group must contain a non-empty list of conditions.');
+                }
+
+                $groupParts = [];
+                foreach ($value as $condition) {
+                    if (!is_array($condition) || $condition === []) {
+                        throw new InvalidConditionException('A logical group condition must be a non-empty map.');
+                    }
+
+                    [$groupSql, $groupParams] = $this->buildWhere($condition, nested: true);
+                    $groupParts[] = '(' . $groupSql . ')';
+                    $params = array_merge($params, $groupParams);
+                }
+
+                $parts[] = '(' . implode($key === '$and' ? ' AND ' : ' OR ', $groupParts) . ')';
+                continue;
+            }
+
             $column = $this->escapeIdentifier((string) $key, qualified: true);
             $operator = is_array($value) ? 'IN' : '=';
             $placeholder = '?';
@@ -647,7 +667,7 @@ class MySQLClient implements DataSourceInterface
             };
         }
 
-        return [' WHERE ' . implode(' AND ', $parts), $params];
+        return [($nested ? '' : ' WHERE ') . implode(' AND ', $parts), $params];
     }
 
     /**
