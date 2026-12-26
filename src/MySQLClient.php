@@ -129,16 +129,17 @@ class MySQLClient implements DataSourceInterface
     }
 
     /**
-     * @param string $destinationName
+     * @param string $dataStorageName
      * @param array $condition
      * @param array|null $fields
      * @param array|null $sort
      * @param int|null $limit
+     * @param int|null $offset
      * @param array|string|null $additionalParams
      *
      * @return array|null
      *
-     * @throws CoreDatabaseException|CoreDatabaseException
+     * @throws CoreDatabaseException
      */
     public function select(
         string $dataStorageName,
@@ -147,8 +148,13 @@ class MySQLClient implements DataSourceInterface
         ?array $sort = null,
         ?int $limit = null,
         array|string|null $additionalParams = null,
+        ?int $offset = null,
     ): ?array
     {
+        if ($offset < 0) {
+            throw new InvalidConditionException('Offset must be non-negative.');
+        }
+
         [$whereSql, $whereParams] = $this->buildWhere($condition);
 
         $fieldsSql = '*';
@@ -206,6 +212,12 @@ class MySQLClient implements DataSourceInterface
         }
 
         $limitSql = $limit !== null ? ' LIMIT ' . $limit : '';
+        if ($offset > 0) {
+            if ($limit === null) {
+                $limitSql = ' LIMIT 18446744073709551615';
+            }
+            $limitSql .= ' OFFSET ' . $offset;
+        }
 
         $sql = 'SELECT ' . $fieldsSql
             . ' FROM `' . $this->escapeIdentifier($dataStorageName) . '`'
