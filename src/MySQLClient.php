@@ -5,6 +5,9 @@ namespace Engine\Database\MySQL;
 use Engine\Database\Contract\DataSourceInterface;
 use Engine\Database\Exception\CoreDatabaseException;
 use Engine\Database\Exception\InvalidConditionException;
+use Engine\Database\MySQL\Exception\DuplicateKeyException;
+use Engine\Database\MySQL\Exception\MissingReferencedRowException;
+use Engine\Database\MySQL\Exception\ReferencedRowException;
 use Engine\Logger\Contract\LoggerInterface;
 use Engine\Logger\Enum\LogLevelEnum;
 use Engine\Logger\Structure\LogMessage;
@@ -737,7 +740,11 @@ class MySQLClient implements DataSourceInterface
             $start = microtime(true);
             $executed = $stmt->execute();
             if (!$executed) {
-                $this->fail($sql, $params);
+                $this->fail(
+                    sql: $sql,
+                    params: $params,
+                    statement: $stmt,
+                );
             }
         } catch (mysqli_sql_exception $exception) {
             $this->fail(
@@ -821,16 +828,28 @@ class MySQLClient implements DataSourceInterface
     /**
      * @throws CoreDatabaseException
      */
-    private function fail(string $sql, ?array $params = null, ?mysqli_sql_exception $previous = null): void
+    private function fail(
+        string $sql,
+        ?array $params = null,
+        ?mysqli_sql_exception $previous = null,
+        ?mysqli_stmt $statement = null,
+    ): never
     {
-        $this->sqlError = $previous?->getMessage() ?? $this->connection->error;
+        $this->sqlError = $previous?->getMessage() ?? $statement?->error ?? $this->connection->error;
 
         if ($this->debug) {
             echo $this->sqlError . ' ';
             echo $sql;
         }
 
-        throw new CoreDatabaseException(
+        $exceptionClass = match ($previous?->getCode() ?? $statement?->errno ?? $this->connection->errno) {
+            1062 => DuplicateKeyException::class,
+            1451 => ReferencedRowException::class,
+            1452 => MissingReferencedRowException::class,
+            default => CoreDatabaseException::class,
+        };
+
+        throw new $exceptionClass(
             message: 'MariaDB error occurred',
             sourceClass: self::class,
             previous: $previous,
