@@ -224,7 +224,8 @@ class MySQLClient implements DataSourceInterface
             . $joinSql
             . $whereSql
             . $orderBySql
-            . $limitSql;
+            . $limitSql
+            . (($additionalParams['forUpdate'] ?? false) === true ? ' FOR UPDATE' : '');
 
         $stmt = $this->prepareAndExecute($sql, $whereParams);
         $result = $stmt->get_result();
